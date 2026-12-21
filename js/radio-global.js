@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   const SERVIDORES_RB = [
     "https://de1.api.radio-browser.info",
     "https://nl1.api.radio-browser.info",
@@ -37,16 +37,30 @@
     return ativo ? ativo.textContent.trim() : "Brasil";
   }
 
+  function resolverISO(nomePais) {
+    if (MAPA_ISO[nomePais]) return MAPA_ISO[nomePais];
+    const norm = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const alvo = norm(nomePais);
+    for (const [k, v] of Object.entries(MAPA_ISO)) {
+      if (alvo.includes(norm(k)) || norm(k).includes(alvo)) return v;
+    }
+    return "BR";
+  }
+
   async function buscarEstacoes(codigoPais) {
     for (const base of SERVIDORES_RB) {
       try {
         const url = base + "/json/stations/bycountrycodeexact/" + encodeURIComponent(codigoPais) +
-          "?limit=12&order=votes&reverse=true&hidebroken=true";
+          "?limit=15&order=votes&reverse=true&hidebroken=true";
         const resp = await fetch(url);
         if (!resp.ok) continue;
         const lista = await resp.json();
-        const httpsList = lista.filter((s) => s.url_resolved && s.url_resolved.startsWith("https://"));
-        if (httpsList.length) return httpsList;
+        const validas = lista.filter((s) => s.url_resolved && (s.url_resolved.startsWith("https://") || s.url_resolved.startsWith("http://")));
+        const ordenadas = [
+          ...validas.filter((s) => s.url_resolved.startsWith("https://")),
+          ...validas.filter((s) => s.url_resolved.startsWith("http://"))
+        ];
+        if (ordenadas.length) return ordenadas;
       } catch (_) {}
     }
     return [];
@@ -60,7 +74,6 @@
     const audioStream = document.createElement("audio");
     audioStream.id = "playerRadioStream";
     audioStream.preload = "none";
-    audioStream.crossOrigin = "anonymous";
 
     const bloco = document.createElement("div");
     bloco.id = "blocoStreamGlobal";
@@ -68,11 +81,11 @@
     bloco.style.borderLeft = "4px solid #FFD700";
 
     const titulo = document.createElement("strong");
-    titulo.textContent = "Rádio Ao Vivo do País (Stream Gratuito 0800)";
+    titulo.textContent = "Rádio Ao Vivo do País (Stream Original 0800)";
 
     const info = document.createElement("p");
     info.id = "infoStreamGlobal";
-    info.textContent = "Clique abaixo para sintonizar uma emissora pública real do país selecionado.";
+    info.textContent = "Clique em um país ou no botão abaixo para sintonizar a emissora original.";
 
     const barraBtns = document.createElement("div");
     barraBtns.className = "grade-acoes";
@@ -91,7 +104,7 @@
     const btnStop = document.createElement("button");
     btnStop.type = "button";
     btnStop.className = "acao-sec";
-    btnStop.textContent = "Parar Música";
+    btnStop.textContent = "Parar Rádio";
 
     barraBtns.appendChild(btnPlay);
     barraBtns.appendChild(btnProx);
@@ -120,7 +133,7 @@
 
     function tocarIndice(idx) {
       if (!estacoes.length) {
-        info.textContent = "Nenhuma emissora HTTPS disponível para este país no momento.";
+        info.textContent = "Nenhuma emissora ao vivo encontrada para este país no momento.";
         return;
       }
       indiceEstacao = idx % estacoes.length;
@@ -134,9 +147,22 @@
         if (indiceEstacao + 1 < estacoes.length) {
           tocarIndice(indiceEstacao + 1);
         } else {
-          info.textContent = "Não foi possível reproduzir o stream automaticamente. Tente outra estação.";
+          info.textContent = "Clique em 'Sintonizar Ao Vivo' para liberar o áudio do navegador.";
         }
       });
+    }
+
+    async function sintonizarPaisAtual(comVinheta) {
+      const pais = obterPaisAtual();
+      const iso = resolverISO(pais);
+      info.textContent = "Sintonizando rádio original de " + pais + " (" + iso + ")...";
+      estacoes = await buscarEstacoes(iso);
+      if (comVinheta && playerVoz && playerVoz.src) {
+        audioStream.volume = Math.min(0.18, volumeBase);
+        playerVoz.currentTime = 0;
+        playerVoz.play().catch(() => {});
+      }
+      tocarIndice(0);
     }
 
     audioStream.addEventListener("error", () => {
@@ -145,22 +171,17 @@
       }
     });
 
-    btnPlay.addEventListener("click", async () => {
-      const pais = obterPaisAtual();
-      const iso = MAPA_ISO[pais] || "BR";
-      info.textContent = "Buscando emissoras públicas ao vivo em " + pais + "...";
-      estacoes = await buscarEstacoes(iso);
-      tocarIndice(0);
-    });
-
-    btnProx.addEventListener("click", () => {
-      if (estacoes.length) tocarIndice(indiceEstacao + 1);
-    });
-
+    btnPlay.addEventListener("click", () => sintonizarPaisAtual(true));
+    btnProx.addEventListener("click", () => { if (estacoes.length) tocarIndice(indiceEstacao + 1); });
     btnStop.addEventListener("click", () => {
       audioStream.pause();
       audioStream.removeAttribute("src");
-      info.textContent = "Stream pausado.";
+      info.textContent = "Rádio pausada.";
+    });
+
+    document.addEventListener("click", (ev) => {
+      const chip = ev.target.closest(".chip-pais");
+      if (chip) setTimeout(() => sintonizarPaisAtual(true), 250);
     });
   }
 
