@@ -1,0 +1,11 @@
+﻿# === SOUSA 2.0 - Protecao SSOT e Seguranca ===
+.env
+.env.*
+*.pem
+*.key
+*token*
+*credentials*
+*.zip
+node_modules/
+dist/
+*.log
